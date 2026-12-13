@@ -18,9 +18,11 @@ const DUST_COUNT  = 120;
 
 /* ======= 播放/声音状态 ======= */
 let uploadedSound = null;
-let isFilePlaying = false;
-let isPaused = false;
-let seekTime = 0;
+let hasTrack = false;      // a file is loaded and ready
+let isPaused = true;
+let seekTime = 0;          // playhead while paused / pending seek
+let isSeeking = false;     // user is dragging the progress bar
+let seekHoldUntil = 0;     // ignore stale currentTime() right after a seek
 
 let amp;
 let lofiFilter;
@@ -43,46 +45,97 @@ const DISC_R_MAX = 440;
 let reverb;
 const rvb = { enabled:false, mix:0.18, room:2.2, decay:2.5 };
 
+const SEEK_STEP = 5;   // seconds for ←/→
+const CUTOFF_MIN = 20, CUTOFF_MAX = 20000;
+
+/* ======= DOM 缓存 ======= */
+const $ = (id) => document.getElementById(id);
+let ui = {};
+let lastProgressText = '';
+
+/* ======= 提示条（替代 alert） ======= */
+let toastTimer = null;
+function showToast(msg){
+  const el = ui.toast;
+  if (!el) return;
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(()=> el.classList.remove('show'), 3200);
+}
+
 /* ======= 折叠面板：开合工具 ======= */
 function initDrawerToggle(){
-  const panel = document.getElementById('upper-controls');
-  const toggleBtn = document.getElementById('drawer-toggle');
-  const backdrop = document.getElementById('drawer-backdrop');
+  const panel = ui.panel;
+  const toggleBtn = $('drawer-toggle');
+  const backdrop = $('drawer-backdrop');
 
   const open = ()=>{
     panel.classList.add('open');
+    panel.inert = false;
     backdrop.classList.add('open');
     toggleBtn.setAttribute('aria-expanded','true');
   };
   const close = ()=>{
+    if (panel.contains(document.activeElement)) toggleBtn.focus();
     panel.classList.remove('open');
+    panel.inert = true;   // closed drawer is not reachable by Tab
     backdrop.classList.remove('open');
     toggleBtn.setAttribute('aria-expanded','false');
   };
   const toggle = ()=> panel.classList.contains('open') ? close() : open();
 
+  panel.inert = true;
   toggleBtn.addEventListener('click', toggle);
   backdrop.addEventListener('click', close);
 
-  document.addEventListener('keydown', (e)=>{
-    if (e.key === 'Escape') close();
-    if (e.key && e.key.toLowerCase() === 'h'){
-      e.preventDefault();
-      toggle();
-    }
-  });
-
+  window.__openDrawer__ = open;
   window.__closeDrawer__ = close;
+  window.__toggleDrawer__ = toggle;
 }
 function closeControlsDrawer(){
   if (window.__closeDrawer__) window.__closeDrawer__();
+}
+
+/* ======= 键盘快捷键 ======= */
+function initShortcuts(){
+  document.addEventListener('keydown', (e)=>{
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === 'Escape') { closeControlsDrawer(); return; }
+
+    // Let focused controls keep their native keys (sliders, buttons, file picker)
+    const tag = e.target && e.target.tagName;
+    if (tag === 'INPUT' || tag === 'BUTTON' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+
+    const k = e.key.toLowerCase();
+    if (k === 'h'){ e.preventDefault(); window.__toggleDrawer__ && window.__toggleDrawer__(); }
+    else if (e.key === ' ' || k === 'k'){ e.preventDefault(); togglePlay(); }
+    else if (e.key === 'ArrowRight'){ e.preventDefault(); seekBy(SEEK_STEP); }
+    else if (e.key === 'ArrowLeft'){ e.preventDefault(); seekBy(-SEEK_STEP); }
+  });
 }
 
 /* ======= p5 基础 ======= */
 function setup() {
   createCanvas(windowWidth, windowHeight);
 
+  ui = {
+    panel: $('upper-controls'),
+    playBtn: $('pause-play'),
+    progress: $('progress'),
+    progressText: $('progressDisplay'),
+    fileInput: $('fileInput'),
+    speed: $('speed'),
+    volume: $('volume'),
+    lofiEnable: $('lofi-enable'),
+    lofiCutoff: $('lofi-cutoff'),
+    lofiReso: $('lofi-reso'),
+    rvbEnable: $('rvb-enable'),
+    toast: $('toast'),
+  };
+
   initDrawerToggle();
+  initShortcuts();
 
   amp = new p5.Amplitude();
   lofiFilter = new p5.LowPass();
@@ -96,134 +149,107 @@ function setup() {
   prerenderRecordTexture(recordGfx);
 
   /* ---------- 绑定 UI ---------- */
-  select('#speed').input(() => {
-    const v = Number(select('#speed').value());
-    if (uploadedSound && uploadedSound.isLoaded()) uploadedSound.rate(v);
-    select('#speedDisplay').html(v.toFixed(1) + 'x');
+  ui.speed.addEventListener('input', () => {
+    const v = Number(ui.speed.value);
+    if (isReady()) uploadedSound.rate(v);
+    $('speedDisplay').textContent = v.toFixed(1) + 'x';
   });
 
-  select('#volume').input(() => {
-    const v = Number(select('#volume').value());
-    if (uploadedSound && uploadedSound.isLoaded()) uploadedSound.setVolume(v);
-    select('#volumeDisplay').html(v.toFixed(1));
+  ui.volume.addEventListener('input', () => {
+    const v = Number(ui.volume.value);
+    if (isReady()) uploadedSound.setVolume(v);
+    $('volumeDisplay').textContent = v.toFixed(2);
   });
 
   // Lo-Fi 开关/参数
-  select('#lofi-enable').changed(() => {
-    if (uploadedSound && uploadedSound.isLoaded()) {
-      if (select('#lofi-enable').elt.checked) {
-        const cutoff = getCutoffFromSlider();
-        lofiFilter.freq(cutoff);
-        lofiFilter.res(Number(select('#lofi-reso').value()));
-      } else {
-        lofiFilter.freq(22050);
-        lofiFilter.res(0.001);
-      }
-      refreshAudioRouting();
-    }
+  ui.lofiEnable.addEventListener('change', applyLofi);
+  ui.lofiCutoff.addEventListener('input', () => {
+    $('lofi-cutoff-display').textContent = getCutoffFromSlider().toFixed(0) + ' Hz';
+    applyLofi();
   });
-  select('#lofi-cutoff').input(() => {
-    const cutoff = getCutoffFromSlider();
-    select('#lofi-cutoff-display').html(cutoff.toFixed(0) + ' Hz');
-    if (uploadedSound && uploadedSound.isLoaded() && select('#lofi-enable').elt.checked) {
-      lofiFilter.freq(cutoff);
-    }
-  });
-  select('#lofi-reso').input(() => {
-    const r = Number(select('#lofi-reso').value());
-    select('#lofi-reso-display').html(r.toFixed(1) + ' Q');
-    if (uploadedSound && uploadedSound.isLoaded() && select('#lofi-enable').elt.checked) {
-      lofiFilter.res(r);
-    }
+  ui.lofiReso.addEventListener('input', () => {
+    $('lofi-reso-display').textContent = Number(ui.lofiReso.value).toFixed(2) + ' Q';
+    applyLofi();
   });
 
-  select('#fileInput').changed(() => {
-    const file = select('#fileInput').elt.files[0];
-    if (file && file.type.startsWith('audio/')) {
+  ui.fileInput.addEventListener('change', () => {
+    const file = ui.fileInput.files[0];
+    if (!file) return;
+    if (file.type.startsWith('audio/') || /\.(mp3|wav|ogg|m4a|aac|flac)$/i.test(file.name)) {
+      getAudioContext().resume(); // unlock audio inside the user gesture (iOS)
       handleUploadedAudio(file);
       closeControlsDrawer();
     } else {
-      alert('Please upload an audio file (MP3 or WAV)');
+      showToast('Please choose an audio file (MP3, WAV, OGG…)');
     }
   });
 
-  select('#pause-play').mousePressed(() => {
+  // click (not mousedown) so Enter/Space on the focused button works too
+  ui.playBtn.addEventListener('click', () => {
     closeControlsDrawer();
-
-    if (!uploadedSound || !uploadedSound.isLoaded()) {
-      alert('Please upload an audio file first');
-      return;
-    }
-    const btn = select('#pause-play').elt;
-    if (!isPaused) {
-      seekTime = uploadedSound.currentTime();
-      uploadedSound.pause();
-      isPaused = true;
-      btn.classList.remove('playing');
-      btn.setAttribute('aria-label', 'Play');
-    } else {
-      getAudioContext().resume();
-      uploadedSound.play();
-      uploadedSound.jump(seekTime);
-      isPaused = false;
-      isFilePlaying = true;
-      btn.classList.add('playing');
-      btn.setAttribute('aria-label', 'Pause');
-    }
+    togglePlay();
   });
 
-  select('#progress').input(() => {
-    if (uploadedSound && uploadedSound.isLoaded()) {
-      const progressVal = Number(select('#progress').value());
-      const duration = uploadedSound.duration();
-      seekTime = progressVal * duration;
-
-      if (!isPaused) {
-        uploadedSound.jump(seekTime);
-      } else {
-        select('#progressDisplay').html(
-          formatTime(seekTime) + ' / ' + formatTime(duration)
-        );
-      }
-      ripples.push({ r: 70, a0: 160, age: 0, life: 0.9 });
-    }
+  // Progress bar: preview while dragging, seek once on release
+  let pendingSeek = null;
+  ui.progress.addEventListener('pointerdown', () => { if (hasTrack) { isSeeking = true; loop(); } });
+  window.addEventListener('pointerup', () => {
+    if (isSeeking) setTimeout(() => { isSeeking = false; }, 0);
+  });
+  ui.progress.addEventListener('input', () => {
+    if (!isReady()) return;
+    pendingSeek = Number(ui.progress.value);
+    setProgressText(pendingSeek * uploadedSound.duration(), uploadedSound.duration());
+  });
+  ui.progress.addEventListener('change', () => {
+    isSeeking = false;
+    const frac = pendingSeek !== null ? pendingSeek : Number(ui.progress.value);
+    pendingSeek = null;
+    if (!isReady()) return;
+    seekTo(frac * uploadedSound.duration());
   });
 
   // Reverb 拨杆
-  select('#rvb-enable').changed(() => {
-    rvb.enabled = select('#rvb-enable').elt.checked;
+  ui.rvbEnable.addEventListener('change', () => {
+    rvb.enabled = ui.rvbEnable.checked;
     refreshAudioRouting();
   });
-  select('#rvb-mix').input(() => {
-    rvb.mix = Number(select('#rvb-mix').value());
-    select('#rvb-mix-display').html(rvb.mix.toFixed(2));
+  $('rvb-mix').addEventListener('input', () => {
+    rvb.mix = Number($('rvb-mix').value);
+    $('rvb-mix-display').textContent = rvb.mix.toFixed(2);
     if (reverb) reverb.drywet(rvb.enabled ? rvb.mix : 0);
   });
-  select('#rvb-room').input(() => {
-    rvb.room = Number(select('#rvb-room').value());
-    select('#rvb-room-display').html(rvb.room.toFixed(1) + ' s');
-    if (rvb.enabled) applyReverbParams();
+  $('rvb-room').addEventListener('input', () => {
+    rvb.room = Number($('rvb-room').value);
+    $('rvb-room-display').textContent = rvb.room.toFixed(1) + ' s';
+    if (rvb.enabled && isReady()) applyReverbParams();
   });
-  select('#rvb-decay').input(() => {
-    rvb.decay = Number(select('#rvb-decay').value());
-    select('#rvb-decay-display').html(rvb.decay.toFixed(1));
-    if (rvb.enabled) applyReverbParams();
+  $('rvb-decay').addEventListener('input', () => {
+    rvb.decay = Number($('rvb-decay').value);
+    $('rvb-decay-display').textContent = rvb.decay.toFixed(1);
+    if (rvb.enabled && isReady()) applyReverbParams();
   });
+
+  // Show the real starting cutoff (slider is log-scaled)
+  $('lofi-cutoff-display').textContent = getCutoffFromSlider().toFixed(0) + ' Hz';
 }
 
 function draw() {
   clear();
 
-  if (uploadedSound && uploadedSound.isLoaded() && isFilePlaying) {
+  if (isReady() && hasTrack) {
     const duration = uploadedSound.duration();
-    const playingTime = uploadedSound.currentTime();
-    const usedTime = isPaused ? seekTime : playingTime;
 
-    const progressVal = duration > 0 ? usedTime / duration : 0;
-    select('#progress').value(progressVal);
-    select('#progressDisplay').html(
-      formatTime(usedTime) + ' / ' + formatTime(duration)
-    );
+    // Track finished on its own
+    if (!isPaused && !uploadedSound.isPlaying()) onTrackEnded();
+
+    const holding = millis() < seekHoldUntil;
+    const usedTime = (isPaused || holding) ? seekTime : uploadedSound.currentTime();
+
+    if (!isSeeking) {
+      ui.progress.value = duration > 0 ? usedTime / duration : 0;
+      setProgressText(usedTime, duration);
+    }
 
     const raw = isPaused ? 0 : amp.getLevel();
     displayLevel = lerp(displayLevel, raw, LEVEL_SMOOTH);
@@ -245,6 +271,7 @@ function draw() {
   } else {
     displayLevel = lerp(displayLevel, 0, LEVEL_SMOOTH);
     discVel = lerp(discVel, 0, VEL_SMOOTH);
+    discAngle += discVel * (deltaTime / 1000);
   }
 
   drawVinylAndNeon(displayLevel);
@@ -252,6 +279,12 @@ function draw() {
 
   /* ===== 小挂钩：根据电平给 <body> 加类，驱动极光提亮/加速 ===== */
   document.body.classList.toggle('has-level', (displayLevel || 0) > 0.02);
+
+  // Nothing moving: stop redrawing until playback/seek/resize wakes us up
+  const idle = (!hasTrack || isPaused) && !isSeeking;
+  if (idle && ripples.length === 0 && displayLevel < 0.001 && Math.abs(discVel) < 0.001) {
+    noLoop();
+  }
 }
 
 /* ------------------- 黑胶 + 克制光环 ------------------- */
@@ -366,7 +399,7 @@ function drawRipples(){
 // 基础：Sound -> LoFi -> master
 // 开启 Reverb：LoFi -> Reverb（dry/wet）-> master
 function refreshAudioRouting(){
-  if (!uploadedSound || !uploadedSound.isLoaded()) return;
+  if (!isReady()) return;
 
   try { uploadedSound.disconnect(); } catch(e){}
   try { lofiFilter.disconnect(); } catch(e){}
@@ -400,58 +433,156 @@ function applyReverbParams(){
   reverb.drywet(rvb.mix);
 }
 
+// Apply the Lo-Fi switch + sliders to the filter (bypass = wide open)
+function applyLofi(){
+  if (!lofiFilter) return;
+  if (ui.lofiEnable.checked) {
+    lofiFilter.freq(getCutoffFromSlider());
+    lofiFilter.res(Number(ui.lofiReso.value));
+  } else {
+    lofiFilter.freq(22050);
+    lofiFilter.res(0.001);
+  }
+}
+
 /* ------------------- 加载与控制 ------------------- */
+function isReady(){
+  return !!(uploadedSound && uploadedSound.isLoaded());
+}
+
 function handleUploadedAudio(file){
   if (uploadedSound) {
-    uploadedSound.stop();
-    uploadedSound.disconnect();
+    try { uploadedSound.stop(); } catch(e){}
+    try { uploadedSound.disconnect(); } catch(e){}
+    try { uploadedSound.dispose(); } catch(e){}
   }
+  hasTrack = false;
+  setPlayingUI(false);
+  showToast('Loading ' + file.name + '…');
 
-  uploadedSound = loadSound(
+  const snd = loadSound(
     file,
     () => {
+      if (snd !== uploadedSound) return; // a newer file was picked meanwhile
       getAudioContext().resume();
 
-      uploadedSound.disconnect();
-      lofiFilter.process(uploadedSound);
-      lofiFilter.freq(22050);
-      lofiFilter.res(0.001);
+      snd.disconnect();
+      lofiFilter.process(snd);
+      applyLofi();
 
-      if (select('#rvb-enable').elt && select('#rvb-enable').elt.checked){
-        rvb.enabled = true;
-        enableReverb();
-      } else {
-        disableReverb();
-      }
+      rvb.enabled = ui.rvbEnable.checked;
+      if (rvb.enabled) enableReverb(); else disableReverb();
 
       amp.setInput(); // 监听 master
 
-      uploadedSound.play();
-      isFilePlaying = true;
-      isPaused = false;
-      seekTime = 0;
+      // keep the current speed/volume sliders
+      snd.rate(Number(ui.speed.value));
+      snd.setVolume(Number(ui.volume.value));
 
-      const btn = select('#pause-play').elt;
-      btn.classList.add('playing');
-      btn.setAttribute('aria-label', 'Pause');
-
-      lastEmitMs = millis();
+      hasTrack = true;
       ripples = [];
       displayLevel = 0;
       discVel = 0;
+      startAt(0);
+      ui.toast.classList.remove('show');
     },
-    (err) => alert('Failed to load audio: ' + err)
+    (err) => {
+      if (snd !== uploadedSound) return;
+      showToast('Could not load that file. Try an MP3 or WAV.');
+      console.error(err);
+    }
   );
+  uploadedSound = snd;
+}
+
+// Start playback from t seconds (also used to resume and to seek)
+function startAt(t){
+  if (!isReady()) return;
+  const duration = uploadedSound.duration();
+  t = constrain(t, 0, Math.max(0, duration - 0.05));
+  getAudioContext().resume();
+  uploadedSound.stop();
+  uploadedSound.play(0, Number(ui.speed.value), undefined, t);
+  seekTime = t;
+  seekHoldUntil = millis() + 150;
+  isPaused = false;
+  lastEmitMs = millis();
+  setPlayingUI(true);
+  loop();
+}
+
+function pausePlayback(){
+  if (!isReady()) return;
+  seekTime = uploadedSound.currentTime();
+  uploadedSound.pause();
+  isPaused = true;
+  setPlayingUI(false);
+}
+
+function togglePlay(){
+  if (!hasTrack) {
+    if (uploadedSound && !isReady()) return; // still loading
+    showToast('Choose an audio file to start');
+    if (window.__openDrawer__) window.__openDrawer__(); // drawer must be open (not inert) for the picker
+    ui.fileInput.click();
+    return;
+  }
+  if (isPaused) startAt(seekTime);
+  else pausePlayback();
+}
+
+function seekTo(t){
+  if (!isReady()) return;
+  const duration = uploadedSound.duration();
+  t = constrain(t, 0, duration);
+  ripples.push({ r: 70, a0: 160, age: 0, life: 0.9 });
+  if (isPaused) {
+    seekTime = t;
+    setProgressText(t, duration);
+    ui.progress.value = duration > 0 ? t / duration : 0;
+    loop();
+  } else {
+    startAt(t);
+  }
+}
+
+function seekBy(dt){
+  if (!hasTrack || !isReady()) return;
+  const now = isPaused ? seekTime : uploadedSound.currentTime();
+  seekTo(now + dt);
+}
+
+function onTrackEnded(){
+  isPaused = true;
+  seekTime = 0;
+  setPlayingUI(false);
+}
+
+function setPlayingUI(playing){
+  ui.playBtn.classList.toggle('playing', playing);
+  ui.playBtn.setAttribute('aria-label', playing ? 'Pause' : 'Play');
+  ui.playBtn.dataset.state = playing ? 'playing' : 'paused';
+}
+
+function setProgressText(t, duration){
+  const txt = formatTime(t) + ' / ' + formatTime(duration);
+  if (txt !== lastProgressText) {
+    ui.progressText.textContent = txt;
+    ui.progress.setAttribute('aria-valuetext', formatTime(t) + ' of ' + formatTime(duration));
+    lastProgressText = txt;
+  }
 }
 
 /* ------------------- 工具 ------------------- */
+// Slider is 0..1, mapped on a log scale to 20 Hz..20 kHz
 function getCutoffFromSlider(){
-  const raw = Number(select('#lofi-cutoff').value());
-  return exp(map(raw, 20, 20000, log(20), log(20000)));
+  const t = Number(ui.lofiCutoff.value);
+  return Math.exp(Math.log(CUTOFF_MIN) + t * (Math.log(CUTOFF_MAX) - Math.log(CUTOFF_MIN)));
 }
 function formatTime(seconds){
+  seconds = Math.max(0, seconds || 0);
   const minutes = floor(seconds / 60);
   const secs = floor(seconds % 60);
   return minutes + ':' + nf(secs, 2, 0);
 }
-function windowResized(){ resizeCanvas(windowWidth, windowHeight); }
+function windowResized(){ resizeCanvas(windowWidth, windowHeight); redraw(); }
