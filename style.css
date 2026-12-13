@@ -239,3 +239,29 @@ body.has-level #aurora-bg{
 @media (prefers-reduced-motion: reduce){
   #aurora-bg{ animation-duration: 40s; }
 }
+/* ===== Live input ===== */
+.live-input{
+  display:flex; align-items:center; gap:8px; flex-wrap: wrap;
+  flex-basis: 100%;
+}
+.live-title{ font-size:13px; color: var(--amber); letter-spacing:.04em; }
+.live-btn, .live-select{
+  padding:6px 10px; font-size:13px;
+  background: var(--panel-strong); color: var(--text);
+  border:1px solid rgba(255,184,92,.35); border-radius:8px; cursor:pointer;
+}
+.live-select{ max-width: 220px; }
+.live-btn:hover:not(:disabled){ border-color: rgba(255,184,92,.85); }
+.live-btn:disabled, .live-select:disabled{ opacity:.45; cursor:not-allowed; }
+.live-help{ font-size:12px; color: var(--muted); }
+.live-help summary{ cursor:pointer; }
+.live-help p{ max-width: 560px; margin:6px 0; line-height:1.45; }
+.live-help a{ color: var(--amber); }
+.live-status{ font-size:12px; color: var(--muted); flex-basis:100%; }
+.live-status:empty{ display:none; }
+.live-status.error{ color:#ffb3a8; }
+
+/* In live mode there's nothing to seek or speed up */
+body.live-mode .speed-control,
+body.live-mode #progress{ display:none; }
+body.live-mode .progress-text{ color: var(--amber); letter-spacing:.06em; }
