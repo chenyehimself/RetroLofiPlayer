@@ -15,32 +15,28 @@ https://chenyehimself.github.io/RetroLofiPlayer/
 - 🌐 Fully web-based (no installation required)  
 - ⚡ Lightweight and fast loading  
 - 🎨 Minimal UI focused on listening experience  
-- 🎙️ **Live input**: run any playing audio (YouTube, Spotify, games…) through the lo-fi filter and reverb  
+- 🎙️ **Live input**: run anything your computer plays (YouTube, Spotify, games…) through the lo-fi filter and reverb, no install needed  
 
 ---
 
 ## 🎙️ Live Input
 
-Open the controls (⚙️ or `H`) and use the **Live input** row. There are two ways in.
+Open the controls (⚙️ or `H`) and use the **Live input** row. Nothing needs installing; it works in Chrome or Edge on a computer.
 
-**1. Capture tab audio (easiest, Chrome / Edge on desktop)**
-1. Click **Capture tab audio**.
-2. Pick the tab that's playing (YouTube, open.spotify.com…) and turn on **Share tab audio**.
-3. The original tab is muted automatically, so you only hear the lo-fi version.
+**Capture system audio** (every app, including the Spotify desktop app)
+1. Click **Capture system audio**.
+2. Pick **Entire screen**, turn on **Also share system audio**, and click **Share**.
+3. On a Mac the first time, allow Chrome under **System Settings → Privacy & Security → Screen & System Audio Recording**, then restart Chrome. System audio sharing needs a recent macOS and Chrome 140 or newer, which also keeps the player from capturing itself.
 
-On Windows you can pick **Entire screen** and tick **Share system audio** to catch desktop apps too; mute the source yourself if you hear it twice. Firefox, Safari and phones can't capture audio this way, so use method 2.
+You'll hear the original sound under the lo-fi one, because muting your computer also mutes what's captured. To hear only the lo-fi version, plug in headphones and pick them in the player's **Output** list, set your computer's sound output to its built-in speakers, and turn those down. Raise **Boost** if the lo-fi gets quiet.
 
-**2. Virtual audio cable (any app, any modern browser)**
-1. Install a loopback driver: [BlackHole 2ch](https://existential.audio/blackhole/) on macOS or [VB-Cable](https://vb-audio.com/Cable/) on Windows.
-2. Send the apps you want to lo-fi into the cable:
-   - macOS: set **BlackHole 2ch** as the system output (Sound settings or Audio MIDI Setup).
-   - Windows: either set **CABLE Input** as the system output, or in **Settings → System → Sound → Volume mixer** set only the apps you want to **CABLE Input**.
-3. In the player pick the cable (**BlackHole 2ch** / **CABLE Output**) from the input list and click **Use device**. Allow microphone access when asked.
-4. Set the player's **Output** list to your real speakers or headphones, so the lo-fi sound doesn't go back into the cable. (The Output list needs Chrome or Edge 110+. In other browsers, route only the source apps to the cable and keep the browser on your speakers.)
+**Capture a tab** (YouTube, open.spotify.com…)
+Click **Capture a tab** and pick the tab. The original tab is muted for you, so you only hear the lo-fi version.
 
-Echo cancellation, noise suppression and auto-gain are turned off so the music isn't damaged. Expect a small delay.
+**Advanced: audio input device** (optional)
+You can also feed in a mic or a virtual cable such as [BlackHole](https://existential.audio/blackhole/) (Mac) or [VB-Cable](https://vb-audio.com/Cable/) (Windows). Send your apps to the cable, pick it under **Advanced**, click **Use device**, and set **Output** to your real speakers. Echo cancellation, noise suppression and auto-gain are turned off so the music isn't damaged.
 
-In live mode the play button mutes and unmutes, and seek and speed are hidden because it's a live stream. **Stop live** or loading a file returns to file playback.
+In live mode the play button mutes and unmutes, and seek and speed are hidden because it's a live stream. **Stop live** or loading a file returns to file playback. Firefox, Safari and phones can't capture audio this way.
 
 ---
 

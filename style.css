@@ -265,3 +265,6 @@ body.has-level #aurora-bg{
 body.live-mode .speed-control,
 body.live-mode #progress{ display:none; }
 body.live-mode .progress-text{ color: var(--amber); letter-spacing:.06em; }
+.live-primary{ border-color: rgba(255,184,92,.85); box-shadow: 0 0 10px rgba(255,184,92,.25); }
+.live-advanced-row{ display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+.live-boost-control input[type="range"]{ width:90px; }

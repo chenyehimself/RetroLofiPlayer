@@ -1,7 +1,7 @@
 // --- Live input: route external audio through the lo-fi chain ---
-// Two sources:
-//   1) Tab / system audio via getDisplayMedia (Chrome / Edge desktop)
-//   2) An audio input device via getUserMedia, e.g. a virtual cable
+// Sources:
+//   1) System audio (whole screen) or one tab via getDisplayMedia (Chrome / Edge desktop)
+//   2) Advanced: an audio input device via getUserMedia, e.g. a virtual cable
 //      (BlackHole on macOS, VB-Cable on Windows)
 // Chain: MediaStreamSource -> liveGain -> lofiFilter -> (Reverb) -> master
 //
@@ -10,7 +10,7 @@
 
 const live = {
   active: false,
-  kind: null,        // 'tab' | 'device'
+  kind: null,        // 'system' | 'tab' | 'device'
   stream: null,
   source: null,      // MediaStreamAudioSourceNode
   gain: null,        // GainNode (volume + mute)
@@ -49,7 +49,7 @@ function liveUpdateUI(){
   const disp = liveEl('progressDisplay');
   if (live.active && disp){
     disp.textContent = live.muted ? 'LIVE · muted'
-      : (live.kind === 'tab' ? 'LIVE · tab audio' : 'LIVE · input device');
+      : ({ tab: 'LIVE · tab audio', system: 'LIVE · system audio', device: 'LIVE · input device' })[live.kind];
   }
 }
 
@@ -75,7 +75,9 @@ function liveApplyRouting(){
 
 function liveApplyVolume(){
   if (!live.gain) return;
-  const v = live.muted ? 0 : Number(liveEl('volume').value);
+  const boostEl = liveEl('live-boost');
+  const boost = boostEl ? Number(boostEl.value) : 1;
+  const v = live.muted ? 0 : Number(liveEl('volume').value) * boost;
   live.gain.gain.setTargetAtTime(v, getAudioContext().currentTime, 0.02);
 }
 
@@ -94,7 +96,7 @@ async function liveStart(stream, kind){
   if (!tracks.length){
     stream.getTracks().forEach(t => t.stop());
     throw new Error(kind === 'tab'
-      ? 'No audio was shared. Pick a tab and turn on "Share tab audio".'
+      ? 'No audio was shared. Turn on the audio switch in the share dialog.'
       : 'The selected device has no audio track.');
   }
 
@@ -158,46 +160,76 @@ function liveStop(silent){
   }
 }
 
-/* ------------------- method 1: tab / system audio ------------------- */
-async function liveCaptureTab(){
+/* ------------------- method 1: system / tab audio (screen-share API) ------------------- */
+const LIVE_IS_MAC = /Mac/i.test(navigator.platform || navigator.userAgent);
+
+// mode: 'system' (whole screen + system audio) or 'tab' (one browser tab)
+async function liveCaptureDisplay(mode){
   if (!liveCanCaptureTab()){
-    liveStatus('This browser can\'t capture tab audio. Use Chrome or Edge on a computer, or use an input device below.', true);
+    liveStatus('This browser can\'t capture audio. Use Chrome or Edge on a computer.', true);
     return;
   }
-  liveStatus('Pick a tab in the share dialog and turn on "Share tab audio".');
+  liveStatus(mode === 'system'
+    ? 'In the share dialog pick "Entire screen", turn on "Also share system audio", then click Share.'
+    : 'In the share dialog pick a tab and leave "Also share tab audio" on.');
   try {
     const stream = await navigator.mediaDevices.getDisplayMedia({
-      video: true, // required by Chrome; dropped right after capture
+      // Chrome requires video; it's dropped right after capture.
+      video: mode === 'system' ? { displaySurface: 'monitor' } : { displaySurface: 'browser' },
       audio: {
         echoCancellation: false,
         noiseSuppression: false,
         autoGainControl: false,
-        suppressLocalAudioPlayback: true, // mute the source tab so you only hear the lo-fi version
-        restrictOwnAudio: true,           // keep this page out of system-audio capture (no feedback)
+        suppressLocalAudioPlayback: mode === 'tab', // mute the source tab
+        restrictOwnAudio: true,                     // keep this page out of system capture (no feedback loop)
       },
       systemAudio: 'include',
+      monitorTypeSurfaces: 'include',
       selfBrowserSurface: 'exclude',
       preferCurrentTab: false,
     });
-    await liveStart(stream, 'tab');
-    closeControlsDrawer();
 
-    const settings = stream.getAudioTracks()[0] && stream.getAudioTracks()[0].getSettings
-      ? stream.getAudioTracks()[0].getSettings() : {};
-    const surface = (stream.getVideoTracks()[0] && stream.getVideoTracks()[0].getSettings
-      ? stream.getVideoTracks()[0].getSettings().displaySurface : '') || '';
-    if (surface === 'browser' && settings.suppressLocalAudioPlayback){
-      liveStatus('Capturing tab audio. The original tab is muted for you.');
-    } else {
-      liveStatus('Capturing audio. Mute the original source (tab or system volume) so you only hear the lo-fi version. Don\'t play this page into itself.');
+    // Read settings before liveStart() stops the video track.
+    const aTrack = stream.getAudioTracks()[0];
+    const vTrack = stream.getVideoTracks()[0];
+    const aSet = aTrack && aTrack.getSettings ? aTrack.getSettings() : {};
+    const surface = (vTrack && vTrack.getSettings && vTrack.getSettings().displaySurface) || '';
+
+    if (!aTrack){
+      stream.getTracks().forEach(t => t.stop());
+      liveStatus(surface === 'monitor'
+        ? 'No sound was shared. Try again and turn on "Also share system audio" under the screen preview.' + (LIVE_IS_MAC ? ' If you don\'t see it, update macOS and Chrome, and allow Chrome under System Settings → Privacy & Security → Screen & System Audio Recording.' : '')
+        : 'No sound was shared. Try again and turn on the audio switch in the share dialog.', true);
+      return;
     }
+
+    await liveStart(stream, surface === 'browser' ? 'tab' : 'system');
+    closeControlsDrawer();
+    liveShowCaptureHint(surface, aSet);
   } catch (err){
     if (err && err.name === 'NotAllowedError'){
-      liveStatus('Sharing was cancelled.', true);
+      liveStatus('Sharing was cancelled.' + (LIVE_IS_MAC && mode === 'system' ? ' If you didn\'t cancel, allow Chrome under System Settings → Privacy & Security → Screen & System Audio Recording, then restart Chrome.' : ''), true);
     } else {
       liveStatus('Couldn\'t capture audio: ' + (err && err.message ? err.message : err), true);
     }
   }
+}
+
+function liveShowCaptureHint(surface, aSet){
+  if (surface === 'browser'){
+    liveStatus(aSet.suppressLocalAudioPlayback
+      ? 'Capturing tab audio. The original tab is muted for you, so you only hear the lo-fi version.'
+      : 'Capturing tab audio. Mute the original tab (right-click it → Mute site) to hear only the lo-fi version.');
+    return;
+  }
+  let msg = 'Capturing system audio. ';
+  if (aSet.restrictOwnAudio === false || !('restrictOwnAudio' in aSet)){
+    msg += 'Warning: this Chrome may also capture the player itself, which causes echo. Update Chrome (140 or newer) if you hear it build up. ';
+  }
+  msg += 'You\'ll still hear the original sound underneath, because muting your computer would also silence the capture. ';
+  msg += 'To hear only the lo-fi version: plug in headphones and choose them in the Output list here, set your computer\'s sound output to its built-in speakers, and turn those speakers down. ';
+  msg += 'If the lo-fi sound gets quiet, raise Boost.';
+  liveStatus(msg);
 }
 
 /* ------------------- method 2: input device / virtual cable ------------------- */
@@ -286,12 +318,33 @@ async function liveRefreshOutputs(){
     .filter(d => d.kind === 'audiooutput' && d.deviceId !== 'default');
   sel.innerHTML = '';
   sel.add(new Option('Output: system default', ''));
-  outs.forEach((d, i) => sel.add(new Option('Output: ' + (d.label || ('Device ' + (i + 1))), d.deviceId)));
+  outs.filter(d => d.deviceId).forEach((d, i) => sel.add(new Option('Output: ' + (d.label || ('Device ' + (i + 1))), d.deviceId)));
+  // Chrome hides output devices until the page has audio permission.
+  if (!outs.some(d => d.label)) sel.add(new Option('Output: show my headphones & speakers…', '__ask__'));
   if ([...sel.options].some(o => o.value === prev)) sel.value = prev;
 }
 
+// Ask for audio permission only to reveal device names, then let go of the mic.
+async function liveUnlockDeviceNames(){
+  try {
+    const s = await navigator.mediaDevices.getUserMedia({ audio: true });
+    s.getTracks().forEach(t => t.stop());
+  } catch (err){
+    liveStatus('Chrome needs microphone permission just to list your speakers and headphones. Nothing is recorded.', true);
+  }
+  await liveRefreshOutputs();
+  await liveRefreshDevices();
+}
+
 async function liveSetOutput(){
-  const id = liveEl('live-output').value;
+  const sel = liveEl('live-output');
+  if (sel.value === '__ask__'){
+    sel.value = '';
+    liveStatus('Allow access so the player can list your outputs. Nothing is recorded.');
+    await liveUnlockDeviceNames();
+    return;
+  }
+  const id = sel.value;
   try {
     await getAudioContext().setSinkId(id);
     liveStatus(id ? 'Player output set to "' + liveEl('live-output').selectedOptions[0].text.replace(/^Output: /, '') + '".' : 'Player output follows the system default.');
@@ -302,13 +355,13 @@ async function liveSetOutput(){
 
 /* ------------------- hooks into sketch.js ------------------- */
 function liveInitUI(){
+  const sysBtn = liveEl('live-system');
   const tabBtn = liveEl('live-tab');
   const devBtn = liveEl('live-device-use');
   const stopBtn = liveEl('live-stop');
 
   if (!liveCanCaptureTab()){
-    tabBtn.disabled = true;
-    tabBtn.title = 'Needs Chrome or Edge on a computer';
+    [sysBtn, tabBtn].forEach(b => { b.disabled = true; b.title = 'Needs Chrome or Edge on a computer'; });
   }
   if (!liveCanUseDevice()){
     devBtn.disabled = true;
@@ -318,7 +371,12 @@ function liveInitUI(){
     liveStatus('Live input isn\'t supported in this browser.', true);
   }
 
-  tabBtn.addEventListener('click', liveCaptureTab);
+  sysBtn.addEventListener('click', () => liveCaptureDisplay('system'));
+  tabBtn.addEventListener('click', () => liveCaptureDisplay('tab'));
+  liveEl('live-boost').addEventListener('input', () => {
+    liveEl('live-boost-display').textContent = Number(liveEl('live-boost').value).toFixed(1) + 'x';
+    if (live.active) liveApplyVolume();
+  });
   devBtn.addEventListener('click', liveUseDevice);
   stopBtn.addEventListener('click', () => liveStop());
   if (navigator.mediaDevices && navigator.mediaDevices.addEventListener){

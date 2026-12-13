@@ -30,17 +30,29 @@
     <!-- Live input: route any playing audio through the lo-fi chain -->
     <div id="live-input" class="live-input">
       <span class="live-title">Live input</span>
-      <button type="button" id="live-tab" class="live-btn" title="Share a browser tab's audio (Chrome / Edge)">Capture tab audio</button>
-      <select id="live-device" class="live-select" aria-label="Input device">
-        <option value="">Default input</option>
-      </select>
-      <button type="button" id="live-device-use" class="live-btn" title="Listen to an input device, e.g. BlackHole or VB-Cable">Use device</button>
-      <select id="live-output" class="live-select" aria-label="Player output device" title="Where the lo-fi sound plays. Pick your speakers when the system output is a virtual cable." hidden></select>
+      <button type="button" id="live-system" class="live-btn live-primary" title="Lo-fi everything your computer plays (Chrome / Edge)">Capture system audio</button>
+      <button type="button" id="live-tab" class="live-btn" title="Lo-fi one browser tab, e.g. YouTube or Spotify Web (Chrome / Edge)">Capture a tab</button>
+      <select id="live-output" class="live-select" aria-label="Player output device" title="Where the lo-fi sound plays, e.g. your headphones" hidden></select>
+      <div class="slider live-boost-control">
+        <label for="live-boost">Boost: <span id="live-boost-display">1.0x</span></label>
+        <input type="range" id="live-boost" min="1" max="8" value="1" step="0.1" />
+      </div>
       <button type="button" id="live-stop" class="live-btn" disabled>Stop live</button>
       <details class="live-help">
         <summary>How?</summary>
-        <p><b>Tab audio</b> (Chrome / Edge): click <i>Capture tab audio</i>, pick the tab (YouTube, Spotify Web…) and turn on <i>Share tab audio</i>. The original tab is muted for you. On Windows you can share the entire screen with <i>Share system audio</i> to catch desktop apps too.</p>
-        <p><b>Any app</b> (virtual cable): install <a href="https://existential.audio/blackhole/" target="_blank" rel="noopener">BlackHole 2ch</a> (Mac) or <a href="https://vb-audio.com/Cable/" target="_blank" rel="noopener">VB-Cable</a> (Windows). Set it as your system output (or, on Windows, as the output of just the apps you want), then pick the cable in the input list, click <i>Use device</i>, and set <i>Output</i> to your real speakers so the player doesn't feed itself.</p>
+        <p><b>System audio</b> (Chrome / Edge): click <i>Capture system audio</i>, pick <i>Entire screen</i>, turn on <i>Also share system audio</i>, and click Share. This catches every app, including the Spotify desktop app. On a Mac the first time, allow Chrome under System Settings → Privacy &amp; Security → Screen &amp; System Audio Recording and restart Chrome.</p>
+        <p><b>Hearing the original underneath?</b> Muting your computer would also mute what's captured. To hear only the lo-fi version, plug in headphones and pick them in the <i>Output</i> list here, set your computer's sound output to its built-in speakers, and turn those speakers down. Raise <i>Boost</i> if the lo-fi gets quiet.</p>
+        <p><b>Just one tab</b>: <i>Capture a tab</i> mutes the original tab for you, so you only hear the lo-fi version. Works for YouTube, Spotify Web (open.spotify.com) and the like.</p>
+      </details>
+      <details class="live-help live-advanced">
+        <summary>Advanced: audio input device</summary>
+        <p>Optional. Use a mic or a virtual cable such as <a href="https://existential.audio/blackhole/" target="_blank" rel="noopener">BlackHole</a> (Mac) or <a href="https://vb-audio.com/Cable/" target="_blank" rel="noopener">VB-Cable</a> (Windows). Send your apps to the cable, pick it here, and set <i>Output</i> to your real speakers.</p>
+        <div class="live-advanced-row">
+          <select id="live-device" class="live-select" aria-label="Input device">
+            <option value="">Default input</option>
+          </select>
+          <button type="button" id="live-device-use" class="live-btn" title="Listen to this input device">Use device</button>
+        </div>
       </details>
       <span id="live-status" class="live-status" role="status" aria-live="polite"></span>
     </div>
