@@ -73,7 +73,7 @@ body{
 
 .slider{ display:flex; align-items:center; gap:8px; }
 label{ font-size:13px; color: var(--muted); }
-.progress-text{ margin:0; font-size:13px; color: var(--muted); }
+.progress-text{ margin:0; font-size:13px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .divider{ width:1px; height:28px; background: rgba(255,255,255,.12); margin:0 8px; }
 
 input[type="file"]{
@@ -97,6 +97,21 @@ input[type="range"]::-webkit-slider-thumb{
   box-shadow: 0 0 0 2px rgba(255,184,92,.25);
   margin-top:-6px;
 }
+/* Firefox */
+input[type="range"]::-moz-range-track{
+  height:4px; background:rgba(255,255,255,.15); border-radius:4px;
+}
+input[type="range"]::-moz-range-progress{
+  height:4px; background: var(--amber-soft); border-radius:4px;
+}
+input[type="range"]::-moz-range-thumb{
+  width:16px; height:16px; border-radius:50%;
+  background: var(--amber);
+  border: 1px solid rgba(0,0,0,.2);
+  box-shadow: 0 0 0 2px rgba(255,184,92,.25);
+}
+input[type="range"]:focus-visible{ outline: 2px solid #FFEAD0; outline-offset: 4px; }
+input[type="file"]:focus-visible{ outline: 2px solid #FFEAD0; outline-offset: 2px; }
 
 /* 底部播放区（抬高层级，盖住遮罩） */
 #bottom-controls{
@@ -109,7 +124,7 @@ input[type="range"]::-webkit-slider-thumb{
   box-shadow: 0 6px 20px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.05);
   backdrop-filter: blur(6px);
 }
-.progress-range{ width:520px; }
+input.progress-range{ width:520px; }  /* input. prefix: beats the generic input[type="range"] width */
 
 /* p5 画布在极光之上（-1 > -2） */
 canvas{ position:absolute; inset:0; z-index:-1; }
@@ -132,6 +147,7 @@ canvas{ position:absolute; inset:0; z-index:-1; }
   border-color: rgba(255,184,92,.85);
 }
 .amp-btn:active{ transform: scale(.98); }
+.amp-btn:focus-visible{ outline: 2px solid #FFEAD0; outline-offset: 3px; }
 .amp-btn .icon{ fill:none; stroke: #FFEAD0; stroke-width:2.2; }
 .amp-btn .icon-play{ opacity:1; transition:opacity .18s ease; }
 .amp-btn .icon-pause{ opacity:0; transition:opacity .18s ease; }
@@ -198,18 +214,40 @@ canvas{ position:absolute; inset:0; z-index:-1; }
   outline: 2px solid #FFEAD0; outline-offset: 2px;
 }
 
-/* 小屏适配 */
+/* 提示条 */
+.toast{
+  position: fixed; left: 50%; bottom: 108px; z-index: 20;
+  transform: translate(-50%, 8px);
+  max-width: calc(100vw - 32px);
+  padding: 8px 14px; border-radius: 10px;
+  background: var(--panel-strong); color: var(--text);
+  border: 1px solid rgba(255,184,92,.45);
+  box-shadow: 0 6px 20px rgba(0,0,0,.35);
+  font-size: 13px;
+  opacity: 0; pointer-events: none;
+  transition: opacity .2s ease, transform .2s ease;
+}
+.toast.show{ opacity: 1; transform: translate(-50%, 0); }
+
+/* 小屏适配：抽屉停在底部播放条上方，不再被遮住 */
 @media (max-width: 680px){
   #upper-controls{
-    left: 50%;
-    transform: translate(-50%, 120%) scale(.98);
-    bottom: 18px; top: auto;
+    left: 50%; top: auto;
+    bottom: 104px;
+    width: calc(100vw - 24px);
+    justify-content: center;
+    transform: translate(-50%, 24px) scale(.98);
   }
   #upper-controls.open{
     transform: translate(-50%, 0) scale(1);
-    bottom: 18px;
   }
-  .progress-range{ width: 62vw; }
+  #bottom-controls{
+    width: calc(100vw - 24px);
+    gap: 10px; padding: 8px 12px;
+  }
+  input.progress-range{ flex: 1; width: auto; min-width: 0; }
+  #upper-controls .divider{ display: none; }
+  .toast{ bottom: 196px; }
 }
 
 /* ===== Aurora Flow Background（更底层） ===== */
@@ -237,5 +275,6 @@ body.has-level #aurora-bg{
 }
 /* 无障碍：减少动效 */
 @media (prefers-reduced-motion: reduce){
-  #aurora-bg{ animation-duration: 40s; }
+  #aurora-bg, body.has-level #aurora-bg{ animation: none; }
+  .amp-btn.playing{ animation: none; }
 }

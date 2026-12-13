@@ -48,3 +48,26 @@ If you want to run the project locally:
 ```bash
 git clone https://github.com/chenyehimself/RetroLofiPlayer.git
 cd RetroLofiPlayer
+```
+
+It's a static site with no build step. Serve the folder with any local web server, then open the address it prints:
+
+```bash
+python3 -m http.server 8000
+# then visit http://localhost:8000
+```
+
+Opening `index.html` directly from disk may also work, but a local server avoids browser restrictions on file access.
+
+---
+
+## ⌨️ Keyboard Shortcuts
+
+| Key | Action |
+| --- | --- |
+| `Space` or `K` | Play / pause |
+| `←` / `→` | Seek back / forward 5 seconds |
+| `H` | Show / hide the sound controls |
+| `Esc` | Close the sound controls |
+
+Tip: with Lo-Fi on, lower the **Cutoff** for a muffled, far-away sound, and raise **Reso** for a vintage bump around the cutoff.
